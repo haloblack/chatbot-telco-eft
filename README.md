@@ -1,4 +1,4 @@
-# EP3 · Equipo 1 · Caso 2 Chatbot Telco (Andesnet)
+# EFT · Equipo 1 · Caso 2 Chatbot Telco (Andesnet)
 
 Implementación de referencia para la Evaluación Parcial 3 de ITY1102. La solución clasifica intenciones con un modelo propio entrenado en los CSV del caso y desplegado en Amazon SageMaker; genera respuestas con la API NVIDIA mediante RabbitMQ y un worker asíncrono.
 

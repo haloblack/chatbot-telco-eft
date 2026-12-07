@@ -6,3 +6,24 @@ __pycache__
 .pytest_cache
 *.joblib
 .env
+# Seguridad EFT
+.env.*
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/.aws
+**/.ssh
+**/credentials
+**/credentials.json
+**/*.bak
+**/*.zip
+**/*.rar
+**/__pycache__
+**/.pytest_cache
+evidencias/
+# Modelo predictivo requerido por la API
+!data/processed/intent_model.joblib
+*.sql

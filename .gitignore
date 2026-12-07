@@ -10,17 +10,18 @@ locust_report.html
 
 data/raw/*.csv
 !data/raw/README.md
-
-# Credenciales y respaldos privados
+# Seguridad EFT
 .env.*
+!.env.example
 *.pem
 *.key
 *.p12
 *.pfx
-*credentials*
-*secret*
-*.backup
-
-# Archivos temporales
-*.log
-*.sqlite3
+.aws/
+.ssh/
+credentials
+credentials.json
+*.bak
+*.zip
+*.rar
+*.sql

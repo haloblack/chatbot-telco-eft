@@ -1,28 +1,23 @@
 services:
   api:
-    image: ${IMAGE_NAME:-chatbot-telco-ep3:latest}
+    image: ${IMAGE_NAME:-ghcr.io/CHANGE_ME/telco-chatbot:ep3}
     env_file: .env
     environment:
-      AWS_REGION: us-east-1
-      SAGEMAKER_ENDPOINT_NAME: chatbot-telco-ep3
-      MODEL_VERSION: telco-equipo1-v1
       DATABASE_URL: ${DATABASE_URL:-postgresql://telco:${POSTGRES_PASSWORD:-telco_local_change}@postgres:5432/telco}
       RABBITMQ_URL: ${RABBITMQ_URL:-amqp://telco:${RABBITMQ_PASSWORD:-telco_rabbit_change}@rabbitmq:5672/%2F}
       FAQ_PATH: /srv/data/processed/faq.json
       LOCAL_MODEL_PATH: /srv/data/processed/intent_model.joblib
-    volumes: ["./data/processed:/srv/data/processed:ro"]
     depends_on:
       postgres: {condition: service_healthy}
       rabbitmq: {condition: service_healthy}
     restart: unless-stopped
   worker:
-    image: ${IMAGE_NAME:-chatbot-telco-ep3:latest}
+    image: ${IMAGE_NAME:-ghcr.io/CHANGE_ME/telco-chatbot:eft}
     command: ["python","-m","worker.main"]
     env_file: .env
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql://telco:${POSTGRES_PASSWORD:-telco_local_change}@postgres:5432/telco}
       RABBITMQ_URL: ${RABBITMQ_URL:-amqp://telco:${RABBITMQ_PASSWORD:-telco_rabbit_change}@rabbitmq:5672/%2F}
-    volumes: ["./data/processed:/srv/data/processed:ro"]
     depends_on:
       postgres: {condition: service_healthy}
       rabbitmq: {condition: service_healthy}

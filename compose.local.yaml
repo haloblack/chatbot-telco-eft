@@ -1,3 +1,4 @@
+
 services:
   api:
     build: .
@@ -7,6 +8,9 @@ services:
     environment:
       AWS_PROFILE: default
       AWS_REGION: us-east-1
+      SAGEMAKER_ENDPOINT_NAME: ""
+      ALLOW_LOCAL_MODEL: "true"
+      LOCAL_MODEL_PATH: data/processed/intent_model.joblib
 
   worker:
     build: .
@@ -24,3 +28,19 @@ services:
   grafana:
     ports:
       - "3000:3000"
+volumes:
+  pgdata:
+    external: true
+    name: chatbot_telco_ep3_pgdata
+  rabbitdata:
+    external: true
+    name: chatbot_telco_ep3_rabbitdata
+  grafanadata:
+    external: true
+    name: chatbot_telco_ep3_grafanadata
+  caddy_data:
+    external: true
+    name: chatbot_telco_ep3_caddy_data
+  caddy_config:
+    external: true
+    name: chatbot_telco_ep3_caddy_config

@@ -1,6 +1,6 @@
 services:
   api:
-    image: ${IMAGE_NAME:-ghcr.io/CHANGE_ME/telco-chatbot:ep3}
+    image: ${IMAGE_NAME:-ghcr.io/haloblack/chatbot-telco-eft:latest}
     env_file: .env
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql://telco:${POSTGRES_PASSWORD:-telco_local_change}@postgres:5432/telco}
@@ -12,7 +12,7 @@ services:
       rabbitmq: {condition: service_healthy}
     restart: unless-stopped
   worker:
-    image: ${IMAGE_NAME:-ghcr.io/CHANGE_ME/telco-chatbot:eft}
+    image: ${IMAGE_NAME:-ghcr.io/haloblack/chatbot-telco-eft:latest}
     command: ["python","-m","worker.main"]
     env_file: .env
     environment:

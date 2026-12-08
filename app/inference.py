@@ -10,6 +10,7 @@ from app.config import (
     AWS_REGION,
     SAGEMAKER_ENDPOINT_NAME,
     MODEL_VERSION,
+    LOCAL_MODEL_VERSION,
     ALLOW_LOCAL_MODEL,
     LOCAL_MODEL_PATH
 )
@@ -32,7 +33,7 @@ def predict_local(message: str, fallback=False):
     return {
         "intent": str(_local.classes_[idx]),
         "confidence": float(probs[idx]),
-        "model_version": MODEL_VERSION,
+	"model_version": LOCAL_MODEL_VERSION,
         "model_source": "local",
         "fallback": fallback
     }

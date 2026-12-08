@@ -1,4 +1,4 @@
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, text, inspect
 from sqlalchemy.engine import Engine
 from app.config import DATABASE_URL
 _engine = None
@@ -7,16 +7,44 @@ def engine() -> Engine:
     global _engine
     if _engine is None:
         kwargs={'pool_pre_ping':True}
-        if DATABASE_URL.startswith('sqlite:'): kwargs={'connect_args':{'check_same_thread':False}}
-        db_url = DATABASE_URL.replace('postgresql://', 'postgresql+psycopg://', 1)
-        _engine = create_engine(db_url, **kwargs)
-        with _engine.begin() as conn:
+        if DATABASE_URL.startswith('sqlite:'):
+            kwargs={'connect_args':{'check_same_thread':False}}
+
+        db_url = DATABASE_URL.replace(
+            'postgresql://', 'postgresql+psycopg://', 1
+        )
+
+        new_engine = create_engine(db_url, **kwargs)
+
+        with new_engine.begin() as conn:
+
+            if conn.dialect.name == "postgresql":
+                conn.execute(text(
+                    "SELECT pg_advisory_xact_lock(721104)"
+                ))
+
             conn.execute(text('''CREATE TABLE IF NOT EXISTS predictions (
                 id TEXT PRIMARY KEY, conversation_id TEXT, message TEXT NOT NULL,
                 intent TEXT NOT NULL, confidence REAL NOT NULL, model_version TEXT NOT NULL,
                 handoff INTEGER NOT NULL DEFAULT 0, handoff_reason TEXT,
                 llm_status TEXT NOT NULL DEFAULT 'pending', llm_response TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)'''))
+
+            columns = {
+                column["name"]
+                for column in inspect(conn).get_columns("predictions")
+            }
+
+            if "model_source" not in columns:
+                conn.execute(text(
+                    "ALTER TABLE predictions ADD COLUMN model_source TEXT"
+                ))
+
+            if "fallback" not in columns:
+                conn.execute(text(
+                    "ALTER TABLE predictions ADD COLUMN fallback INTEGER"
+                ))
+
             conn.execute(text('CREATE TABLE IF NOT EXISTS conversation_state (conversation_id TEXT PRIMARY KEY, failed_attempts INTEGER NOT NULL DEFAULT 0)'))
 
             if DATABASE_URL.startswith('sqlite:'):
@@ -30,14 +58,48 @@ def engine() -> Engine:
                 message TEXT NOT NULL,
                 intent TEXT NOT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)'''))
+
+        _engine = new_engine
+
     return _engine
 
-
 def save_prediction(row: dict):
+    row = dict(row)
+
+    row.setdefault("model_source", None)
+    row.setdefault("fallback", None)
+
     with engine().begin() as conn:
-        conn.execute(text('''INSERT INTO predictions
-        (id,conversation_id,message,intent,confidence,model_version,handoff,handoff_reason,llm_status,llm_response)
-        VALUES (:id,:conversation_id,:message,:intent,:confidence,:model_version,:handoff,:handoff_reason,:llm_status,:llm_response)'''),row)
+        conn.execute(text('''
+            INSERT INTO predictions (
+                id,
+                conversation_id,
+                message,
+                intent,
+                confidence,
+                model_version,
+                handoff,
+                handoff_reason,
+                llm_status,
+                llm_response,
+                model_source,
+                fallback
+            )
+            VALUES (
+                :id,
+                :conversation_id,
+                :message,
+                :intent,
+                :confidence,
+                :model_version,
+                :handoff,
+                :handoff_reason,
+                :llm_status,
+                :llm_response,
+                :model_source,
+                :fallback
+            )
+        '''), row)
 
 def update_llm(prediction_id: str,status: str,response: str|None):
     with engine().begin() as conn:
@@ -48,14 +110,75 @@ def get_prediction(prediction_id: str):
         row=conn.execute(text('SELECT * FROM predictions WHERE id=:id'),{'id':prediction_id}).mappings().first()
         return dict(row) if row else None
 
+
 def dashboard_data():
     with engine().begin() as conn:
-        total=conn.execute(text('SELECT COUNT(*) FROM predictions')).scalar_one()
-        handoffs=conn.execute(text('SELECT COUNT(*) FROM predictions WHERE handoff=1')).scalar_one()
-        degraded=conn.execute(text("SELECT COUNT(*) FROM predictions WHERE llm_status IN ('degraded','failed')")).scalar_one()
-        rows=conn.execute(text('SELECT intent, COUNT(*) n FROM predictions GROUP BY intent ORDER BY n DESC')).mappings().all()
-        return {'conversaciones':total,'derivaciones':handoffs,'tasa_derivacion':round(handoffs/total,4) if total else 0,
-                'modo_degradado':degraded,'tasa_degradado':round(degraded/total,4) if total else 0,'intenciones':[dict(x) for x in rows]}
+
+        total = conn.execute(text("""
+            SELECT COUNT(*) FROM predictions
+        """)).scalar_one()
+
+        conversations = conn.execute(text("""
+            SELECT COUNT(DISTINCT conversation_id)
+            FROM predictions
+        """)).scalar_one()
+
+        handoffs = conn.execute(text("""
+            SELECT COUNT(DISTINCT conversation_id)
+            FROM predictions
+            WHERE handoff = 1
+        """)).scalar_one()
+
+        degraded = conn.execute(text("""
+            SELECT COUNT(*)
+            FROM predictions
+            WHERE llm_status IN ('degraded', 'failed')
+        """)).scalar_one()
+        sources = conn.execute(text("""
+            SELECT
+                COUNT(CASE WHEN model_source = 'sagemaker'
+                    THEN 1 END) AS sagemaker,
+                COUNT(CASE WHEN model_source = 'local'
+                    THEN 1 END) AS local,
+                COUNT(CASE WHEN fallback = 1
+                    THEN 1 END) AS respaldo,
+                COUNT(CASE WHEN fallback IS NOT NULL
+                    THEN 1 END) AS evaluadas,
+                COUNT(CASE WHEN model_source IS NULL
+                    THEN 1 END) AS desconocidas
+            FROM predictions
+        """)).mappings().one()
+        rows = conn.execute(text("""
+            SELECT intent, COUNT(*) n
+            FROM predictions
+            GROUP BY intent
+            ORDER BY n DESC
+        """)).mappings().all()
+
+        return {
+            'predicciones': total,
+            'conversaciones': conversations,
+            'derivaciones': handoffs,
+            'tasa_derivacion': (
+                round(handoffs / conversations, 4)
+                if conversations else 0
+            ),
+            'modo_degradado': degraded,
+            'tasa_degradado': (
+                round(degraded / total, 4)
+                if total else 0
+            ),
+            'predicciones_sagemaker': sources['sagemaker'],
+            'predicciones_locales': sources['local'],
+            'predicciones_respaldo': sources['respaldo'],
+            'predicciones_origen_desconocido': sources['desconocidas'],
+            'predicciones_evaluadas_fallback': sources['evaluadas'],
+            'tasa_fallback': (
+                round(sources['respaldo'] / sources['evaluadas'], 4)
+                if sources['evaluadas'] else None
+            ),
+            'intenciones': [dict(x) for x in rows]
+        }
 
 def record_attempt(conversation_id: str,failed: bool)->int:
     with engine().begin() as conn:
@@ -73,3 +196,130 @@ def get_history(conversation_id: str):
     with engine().begin() as conn:
         rows=conn.execute(text('SELECT message,intent,created_at FROM conversation_messages WHERE conversation_id=:c ORDER BY id'),{'c':conversation_id}).mappings().all()
         return [dict(x) for x in rows]
+
+
+def init_metrics_db():
+    with engine().begin() as conn:
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS api_request_metrics (
+                id TEXT PRIMARY KEY,
+                route TEXT NOT NULL,
+                status_code INTEGER NOT NULL,
+                latency_ms REAL NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """))
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS idx_api_metrics_created
+            ON api_request_metrics (created_at)
+        """))
+
+
+def record_api_metric(route, status_code, latency_ms):
+    from uuid import uuid4
+
+    with engine().begin() as conn:
+        conn.execute(text("""
+            INSERT INTO api_request_metrics
+            (id, route, status_code, latency_ms)
+            VALUES (:id, :route, :status_code, :latency_ms)
+        """), {
+            "id": str(uuid4()),
+            "route": route,
+            "status_code": int(status_code),
+            "latency_ms": float(latency_ms)
+        })
+
+
+
+def get_api_metrics():
+    from datetime import datetime, timedelta, timezone
+    from statistics import quantiles
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    since = now - timedelta(hours=24)
+
+    with engine().connect() as conn:
+        rows = conn.execute(text("""
+            SELECT route, status_code, latency_ms
+            FROM api_request_metrics
+            WHERE created_at >= :since
+        """), {"since": since}).mappings().all()
+
+    latencies = sorted(
+        float(row["latency_ms"])
+        for row in rows
+        if row["route"] == "/api/predict"
+        and 200 <= row["status_code"] < 300
+    )
+
+    total = len(rows)
+    errors = sum(
+        1 for row in rows if row["status_code"] >= 400
+    )
+
+    p50 = None
+    p95 = None
+
+    if len(latencies) == 1:
+        p50 = p95 = latencies[0]
+    elif len(latencies) > 1:
+        percentiles = quantiles(
+            latencies, n=100, method="inclusive"
+        )
+        p50 = percentiles[49]
+        p95 = percentiles[94]
+
+    return {
+        "period_hours": 24,
+        "total_requests": total,
+        "total_errors": errors,
+        "error_rate": round(errors / total, 4) if total else None,
+        "latency_samples": len(latencies),
+        "p50_ms": round(p50, 2) if p50 is not None else None,
+        "p95_ms": round(p95, 2) if p95 is not None else None
+    }
+
+
+
+def get_hourly_predictions():
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    since = now - timedelta(hours=24)
+    current_hour = now.replace(minute=0, second=0, microsecond=0)
+
+    hourly = {
+        (current_hour - timedelta(hours=i)).strftime("%Y-%m-%d %H:00"): 0
+        for i in range(24, -1, -1)
+    }
+
+    with engine().connect() as conn:
+        rows = conn.execute(text("""
+            SELECT created_at
+            FROM predictions
+            WHERE created_at >= :since
+              AND created_at <= :now
+        """), {
+            "since": since,
+            "now": now
+        }).mappings().all()
+
+    for row in rows:
+        created = row["created_at"]
+
+        if isinstance(created, str):
+            created = datetime.fromisoformat(created)
+
+        if created.tzinfo is not None:
+            created = created.astimezone(timezone.utc).replace(tzinfo=None)
+
+        hour = created.strftime("%Y-%m-%d %H:00")
+
+        if hour in hourly:
+            hourly[hour] += 1
+
+    return [
+        {"hour": hour, "predictions": count}
+        for hour, count in hourly.items()
+    ]

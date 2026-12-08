@@ -87,3 +87,27 @@ def test_predict_does_not_enqueue_llm(monkeypatch):
     monkeypatch.setattr(main,'publish',lambda payload: called.append(payload) or True)
     r=client.post('/api/predict',headers=HEAD,json={'message':'No tengo internet'})
     assert r.status_code==200 and r.json()['llm_status']=='not_requested' and called==[]
+
+
+# 15 Metrics endpoint with valid API key
+def test_metrics_authenticated_200():
+    r = client.get('/api/metricas', headers=HEAD)
+    assert r.status_code == 200
+
+    data = r.json()
+
+    assert 'disponibilidad' in data
+    assert 'uso' in data
+    assert 'rendimiento' in data
+    assert 'modelo' in data
+    assert 'indicadores_chatbot' in data
+
+    assert 'p50_ms' in data['rendimiento']
+    assert 'p95_ms' in data['rendimiento']
+    assert 'error_rate' in data['rendimiento']
+
+
+# 16 Metrics endpoint without API key
+def test_metrics_unauthenticated_401():
+    r = client.get('/api/metricas')
+    assert r.status_code == 401

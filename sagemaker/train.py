@@ -1,5 +1,6 @@
 """Script de entrenamiento ejecutado por SageMaker Script Mode."""
 import argparse, os, json
+from datetime import datetime, timezone
 import pandas as pd, joblib
 from sklearn.pipeline import Pipeline
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -18,5 +19,6 @@ if __name__ == '__main__':
     precision,recall,f1,_=precision_recall_fscore_support(test.label,pred,average='macro',zero_division=0)
     metrics={'accuracy':accuracy_score(test.label,pred),'precision_macro':precision,'recall_macro':recall,'f1_macro':f1,
              'report':classification_report(test.label,pred,zero_division=0,output_dict=True)}
+    metrics['training_date'] = datetime.now(timezone.utc).isoformat()
     os.makedirs('/opt/ml/model',exist_ok=True); joblib.dump(model,'/opt/ml/model/model.joblib')
     with open('/opt/ml/model/metrics.json','w') as f: json.dump(metrics,f)

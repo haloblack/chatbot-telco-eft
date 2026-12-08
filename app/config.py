@@ -13,3 +13,5 @@ FAQ_PATH = os.getenv('FAQ_PATH', 'data/processed/faq.json')
 LOCAL_MODEL_PATH = os.getenv('LOCAL_MODEL_PATH', 'data/processed/intent_model.joblib')
 ALLOW_LOCAL_MODEL = os.getenv('ALLOW_LOCAL_MODEL', 'false').lower() == 'true'
 RATE_LIMIT_PER_MINUTE = int(os.getenv('RATE_LIMIT_PER_MINUTE', '60'))
+MODEL_TRAINING_DATE = os.getenv('MODEL_TRAINING_DATE', '')
+MODEL_ARTIFACT_DATE = os.getenv('MODEL_ARTIFACT_DATE', '2026-11-12')

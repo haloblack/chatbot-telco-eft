@@ -273,7 +273,7 @@ button:disabled {
     </p>
     <button id="sendButton" onclick="send()">Enviar consulta</button>
     <div id="result" aria-live="polite"></div>
-    <p class="small">Entorno de inferencia: __MODEL_MODE__.</p>
+    <p class="small">Entorno de inferencia configurado: __MODEL_MODE__.</p>
     <p class="small">
         La respuesta generativa se procesa de forma asíncrona
         mediante RabbitMQ y NVIDIA.
@@ -897,13 +897,13 @@ async function loadMetrics() {
         const model = clear('model');
 
         metric(model, 'Version', m.version);
-        metric(model, 'Entorno', m.entorno);
+        metric(model, 'Entorno configurado', m.entorno);
 
         metric(model, 'Fecha de entrenamiento',
                m.fecha_entrenamiento || 'Sin confirmar');
 
         metric(model, 'Fecha del artefacto',
-               m.fecha_artefacto);
+               m.fecha_artefacto || 'Sin confirmar');
 
         const c = data.indicadores_chatbot;
         const chatbot = clear('chatbot');

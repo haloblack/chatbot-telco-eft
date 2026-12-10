@@ -1,90 +1,391 @@
-# EFT · Equipo 1 · Caso 2 Chatbot Telco (Andesnet)
 
-Implementación de referencia para la Evaluación Parcial 3 de ITY1102. La solución clasifica intenciones con un modelo propio entrenado en los CSV del caso y desplegado en Amazon SageMaker; genera respuestas con la API NVIDIA mediante RabbitMQ y un worker asíncrono.
+# EFT - Caso 2: Chatbot Telco (Andesnet)
 
-> **Estado honesto:** preparación de datos, entrenamiento local, API, worker, cola, dashboard, contenedores, CI y pruebas están implementados en el repositorio. Las pruebas unitarias locales pasan. La creación de recursos AWS, el endpoint SageMaker, el certificado HTTPS público, CloudWatch real y la prueba Locust contra AWS requieren ejecutar los pasos de `docs/aws_sagemaker_paso_a_paso.md` con el Learner Lab del equipo. No se incluyen credenciales ni se afirma que esos recursos ya estén desplegados.
+## 1. Descripción del proyecto
 
-## 1. Arquitectura
+Proyecto desarrollado para la Evaluación Final Transversal (EFT) de la asignatura ITY1102 - Arquitectura de Sistemas de Inteligencia Artificial.
 
-- EC2 `t3.medium` en `us-east-1`, IP elástica, perfil `LabInstanceProfile`.
-- Caddy + sslip.io + Let's Encrypt como gateway HTTPS público.
-- FastAPI: `/api/predict`, `/api/conversacion`, `/api/predicciones/{id}`, `/api/health`, `/api/dashboard`, `/api/derivaciones/{conversation_id}` y `/docs`.
-- Microservicio de IA invoca SageMaker Runtime con `boto3`; no contiene el modelo en la imagen.
-- Endpoint serverless SageMaker con clasificador propio TF-IDF + Logistic Regression.
-- PostgreSQL para predicciones, estado de intentos e historial anonimizado.
-- RabbitMQ + worker LLM; el navegador nunca llama a NVIDIA.
-- Prometheus + Grafana y dashboard de negocio en `/dashboard`.
+La solución implementa un chatbot de atención al cliente para Andesnet Telecomunicaciones, utilizando un modelo predictivo de clasificación de intenciones y un modelo generativo mediante la API de NVIDIA.
 
-Ver `docs/arquitectura.md`.
+El sistema integra procesamiento de lenguaje natural, inferencia en Amazon SageMaker, generación asíncrona de respuestas, persistencia de datos, observabilidad y despliegue automático mediante CI/CD.
 
-## 2. Datos y entrenamiento local
+## 2. Estado del proyecto
 
-Los CSV originales están en `data/raw/` en el paquete que recibió el equipo. No deben subirse a un repositorio público ni copiarse a la imagen Docker, ya que el texto libre contiene datos identificables de prueba.
+- Entrenamiento local implementado.
+- Modelo predictivo desplegado en Amazon SageMaker.
+- API REST implementada con FastAPI.
+- Procesamiento asíncrono mediante RabbitMQ.
+- Generación de respuestas mediante NVIDIA.
+- Persistencia mediante PostgreSQL.
+- Respaldo automático mediante modelo local.
+- Dashboard de métricas implementado.
+- Despliegue en Amazon EC2 realizado.
+- Acceso público mediante HTTPS validado.
+- Métricas y registros de CloudWatch verificados.
+- 28 pruebas automatizadas aprobadas.
+- Pruebas de carga locales y en AWS realizadas.
+- Pipeline de construcción, pruebas y despliegue automático validado.
 
-En PowerShell, desde la raíz del proyecto:
+## 3. Arquitectura
 
-```powershell
+La solución utiliza los siguientes componentes:
+
+- Amazon EC2 t3.medium: 2 vCPU y 4 GiB de memoria RAM.
+- Amazon SageMaker Serverless Inference.
+- Amazon API Gateway HTTP API.
+- Elastic IP.
+- Caddy y Let's Encrypt.
+- FastAPI.
+- PostgreSQL.
+- RabbitMQ.
+- Worker asíncrono para NVIDIA.
+- Prometheus.
+- Grafana.
+- Amazon CloudWatch.
+- Docker y Docker Compose.
+- GitHub Actions.
+- GitHub Container Registry.
+
+El acceso público utiliza API Gateway como alternativa a CloudFront debido a las restricciones de AWS Academy Learner Lab.
+
+Caddy actúa como servidor de origen HTTPS.
+
+El navegador no se comunica directamente con NVIDIA. Las solicitudes son procesadas por la API y enviadas mediante RabbitMQ al worker encargado de generar las respuestas.
+
+## 4. Modelo predictivo
+
+El clasificador utiliza:
+
+- TF-IDF.
+- N-gramas de uno y dos términos.
+- Regresión logística.
+- Balanceo de clases.
+- División estratificada de entrenamiento y prueba.
+
+### Intenciones clasificadas
+
+- anulacion
+- cambio_plan
+- consulta_general
+- consulta_saldo
+- estado_visita
+- falla_conexion
+- portabilidad
+
+### Distribución de datos
+
+| Conjunto | Cantidad |
+|---|---:|
+| Total | 4680 |
+| Entrenamiento | 3744 |
+| Prueba | 936 |
+
+### Métricas del modelo local
+
+| Métrica | Resultado |
+|---|---:|
+| Accuracy | 83,23 % |
+| Precision macro | 82,59 % |
+| Recall macro | 80,50 % |
+| F1-score macro | 81,31 % |
+
+Estos resultados corresponden a la evaluación del modelo local y no deben confundirse con las métricas operacionales de SageMaker.
+
+## 5. Entrenamiento local
+
+Desde la carpeta raíz del proyecto, en CMD de Windows:
+
+```cmd
 py -m venv .venv
-.venv\Scripts\Activate.ps1
+.venv\Scripts\activate.bat
 pip install -r requirements.txt
 python -m training.prepare
 python -m training.train_local
-pytest -q
+python -m pytest tests -v
 ```
 
-El preprocesamiento crea un split estratificado 80/20 y FAQ vigentes anonimizadas en `data/processed/`. Se entrenó una línea base TF-IDF + LogisticRegression sobre 4.680 mensajes únicos: 3.744 train y 936 test. Métricas locales registradas en `data/processed/metrics.json`: accuracy 0,8323; precision macro 0,8259; recall macro 0,8050; F1 macro 0,8131. Son métricas del entrenamiento local reproducible, no resultados de SageMaker ni evidencia cloud.
+El proceso de preparación requiere disponer de los datos originales del caso.
 
-## 3. Ejecución local con Docker
+Los archivos originales con información identificable no deben publicarse en repositorios públicos ni incorporarse a las imágenes Docker.
 
-1. Copiar `.env.example` a `.env` y cambiar las contraseñas.
-2. Ejecutar la preparación de datos y entrenamiento local como arriba.
-3. En `.env`, poner `ALLOW_LOCAL_MODEL=true` y `LOCAL_MODEL_PATH=/srv/data/processed/intent_model.joblib` solo para desarrollo local. Para AWS dejarlo en `false`.
-4. Ejecutar:
+## 6. Configuración del entorno
 
-```powershell
+Copiar el archivo de ejemplo:
+
+```cmd
+copy .env.example .env
+```
+
+Configurar las variables correspondientes:
+
+- API_KEY
+- CUSTOMER_AUTH_TOKEN
+- POSTGRES_PASSWORD
+- RABBITMQ_PASSWORD
+- GRAFANA_PASSWORD
+- NVIDIA_API_KEY
+- NVIDIA_MODEL
+- NVIDIA_BASE_URL
+- AWS_REGION
+- SAGEMAKER_ENDPOINT_NAME
+- MODEL_VERSION
+- LOCAL_MODEL_VERSION
+- MODEL_TRAINING_DATE
+- MODEL_ARTIFACT_DATE
+- ALLOW_LOCAL_MODEL
+- LOCAL_MODEL_PATH
+- IMAGE_NAME
+- SITE_ADDRESS
+
+El archivo .env contiene información privada y no debe incluirse en GitHub ni en los archivos públicos de entrega.
+
+## 7. Ejecución local
+
+Iniciar los servicios mediante Docker Compose:
+
+```cmd
 docker compose -f docker-compose.yml -f compose.local.yaml up --build -d
 ```
 
-Abrir `http://localhost:8080` (chat), `http://localhost:8080/docs`, `http://localhost:8080/dashboard` y `http://localhost:8080/api/health`.
+Consultar el estado de los contenedores:
 
-Para probar manualmente:
-
-```powershell
-$headers = @{ 'X-API-Key' = 'cambia-esta-clave' }
-$body = @{ message = 'No tengo internet en mi casa' } | ConvertTo-Json
-Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/predict -Headers $headers -ContentType 'application/json' -Body $body
+```cmd
+docker compose -f docker-compose.yml -f compose.local.yaml ps
 ```
 
-`/api/predict` ejecuta solo clasificación, sin encolar LLM; es el objetivo de Locust. `/api/conversacion` ejecuta clasificación y encola la redacción LLM asíncrona.
+### Accesos locales
 
-## 4. SageMaker y AWS
+- Chatbot: http://localhost:8080
+- Swagger: http://localhost:8080/docs
+- Dashboard: http://localhost:8080/dashboard
+- Estado: http://localhost:8080/api/health
+- Métricas: http://localhost:8080/metricas
 
-Seguir **completo y en orden** `docs/aws_sagemaker_paso_a_paso.md`. El script reproducible es `scripts/sagemaker_train_deploy.py`; el rol debe ser `LabRole`, región `us-east-1`, endpoint Serverless con memoria 2048 MB y concurrencia máxima 5. Si Learner Lab rechaza Serverless, usar `--mode realtime` y eliminar el endpoint al terminar la sesión.
+## 8. Endpoints de la API
 
-La EC2 usa su perfil de instancia `LabInstanceProfile`; no configurar `AWS_ACCESS_KEY_ID` ni `AWS_SECRET_ACCESS_KEY` en `.env`.
+| Método | Ruta | Función |
+|---|---|---|
+| GET | /api/health | Estado de los componentes |
+| POST | /api/predict | Clasificación de intenciones |
+| POST | /api/conversacion | Clasificación y generación de respuestas |
+| GET | /api/predicciones/{id} | Consulta de predicciones |
+| GET | /api/dashboard | Indicadores del chatbot |
+| GET | /api/metricas | Métricas operacionales |
+| GET | /docs | Documentación interactiva |
 
-## 5. Variables obligatorias antes del despliegue
+Las operaciones protegidas requieren la cabecera X-API-Key.
 
-- `API_KEY`: clave fuerte para `/api/predict`, `/api/conversacion` y rutas protegidas.
-- `NVIDIA_API_KEY`: clave propia creada en NVIDIA Build.
-- `NVIDIA_MODEL`: nombre exacto publicado por el docente en el foro; no adivinarlo.
-- `SAGEMAKER_ENDPOINT_NAME`: endpoint creado por el script.
-- `IMAGE_NAME`: imagen GHCR publicada por el workflow, `ghcr.io/USUARIO/REPOSITORIO:ep3`.
-- Contraseñas de PostgreSQL, RabbitMQ y Grafana.
-- `SITE_ADDRESS`: hostname `IP-CON-GUIONES.sslip.io` de la IP elástica.
+El endpoint /api/predict ejecuta únicamente la clasificación predictiva.
 
-## 6. Pruebas y rendimiento
+El endpoint /api/conversacion incorpora la generación asíncrona de respuestas mediante el worker LLM.
 
-```powershell
-pytest -q
-$env:API_KEY='TU_CLAVE'
-locust -f locustfile.py --headless -u 10 -r 2 -t 3m --host https://TU_HOST --csv=locust_ep3
+## 9. Infraestructura AWS
+
+### Región
+
+us-east-1 - Norte de Virginia.
+
+### Amazon EC2
+
+- Tipo de instancia: t3.medium.
+- Sistema operativo: Ubuntu.
+- Despliegue mediante Docker Compose.
+- Rol de instancia: LabRole.
+- Dirección IP elástica.
+
+### Amazon SageMaker
+
+- Modalidad: Serverless Inference.
+- Endpoint: chatbot-telco-ep3.
+- Memoria: 2048 MB.
+- Concurrencia máxima: 1.
+- Clasificador: TF-IDF y Logistic Regression.
+
+El nombre histórico del endpoint se conserva para mantener la compatibilidad con los recursos existentes.
+
+### Acceso público
+
+https://mq7a17a8hb.execute-api.us-east-1.amazonaws.com
+
+Rutas principales:
+
+- /docs
+- /dashboard
+- /metricas
+- /api/health
+
+La disponibilidad depende del estado de los recursos y de las restricciones de AWS Academy Learner Lab.
+
+## 10. Resiliencia y seguridad
+
+El sistema incorpora:
+
+- Autenticación mediante API Key.
+- Comunicación HTTPS.
+- Anonimización de información.
+- Limitación de solicitudes.
+- Persistencia de predicciones.
+- Derivación a atención humana.
+- Manejo de errores del LLM.
+- Procesamiento asíncrono mediante RabbitMQ.
+- Respaldo mediante un modelo predictivo local cuando SageMaker no está disponible.
+- Identificación del origen y versión del modelo utilizado.
+
+Las credenciales de AWS se gestionan mediante el rol de instancia, evitando almacenar claves de acceso permanentes en el proyecto.
+
+## 11. Observabilidad
+
+La solución utiliza:
+
+- Prometheus para métricas de aplicación.
+- Grafana para visualización operacional.
+- CloudWatch para métricas y registros de SageMaker.
+- Dashboard de negocio.
+- Endpoint protegido /api/metricas.
+
+Entre los indicadores disponibles se incluyen:
+
+- Cantidad de predicciones.
+- Disponibilidad de componentes.
+- Latencia p50 y p95.
+- Tasa de errores.
+- Estado degradado.
+- Versión y fecha de entrenamiento del modelo.
+- Conversaciones y derivaciones.
+
+En CloudWatch se verificaron las métricas Invocations y ModelLatency, además de registros de inferencias exitosas con código HTTP 200.
+
+## 12. Pruebas automatizadas
+
+Ejecutar:
+
+```cmd
+python -m pytest tests -v
 ```
 
-La carga va contra `/api/predict`, que no llama al LLM. Registrar p50, p95, p99, RPS y errores. Para el LLM, usar pocas solicitudes manuales y registrar latencia y comportamiento degradado.
+Resultado validado durante el desarrollo:
 
-## 7. Flujo de equipo y entrega
+28 pruebas aprobadas.
 
-Cada integrante debe realizar commits y pull requests propios desde el 12/11/2026. El pipeline ejecuta preparación ya versionada, entrenamiento, 16 pruebas y publica la imagen al crear el tag `ep3`. Ajustar el repositorio GitHub y la visibilidad GHCR con las cuentas reales del equipo.
+Las pruebas incluyen autenticación, predicciones, validación de datos, limitación de solicitudes, persistencia, respaldo local, métricas y metadatos del modelo.
 
-El informe técnico está en `docs/informe_tecnico.md`; debe completarse con capturas reales de SageMaker, EC2, CloudWatch, HTTPS, Locust y URLs antes de exportar a PDF. La presentación de máximo 6 láminas queda fuera de este paquete porque la prepara el compañero.
+## 13. Pruebas de carga
+
+### Clasificación predictiva
+
+```cmd
+set "API_KEY=TU_CLAVE"
+python -m locust -f locustfile.py --host https://mq7a17a8hb.execute-api.us-east-1.amazonaws.com
+```
+
+### Conversación completa con LLM
+
+```cmd
+python -m locust -f locust_llm.py --host https://mq7a17a8hb.execute-api.us-east-1.amazonaws.com --stop-timeout 75
+```
+
+La prueba de conversación mide el tiempo transcurrido desde el envío del mensaje hasta la recepción de la respuesta generada por el LLM.
+
+### Resultados en AWS
+
+Prueba predictiva de tres minutos:
+
+| Indicador | Resultado |
+|---|---:|
+| Solicitudes | 236 |
+| Solicitudes exitosas | 180 |
+| Respuestas HTTP 429 | 56 |
+| Latencia p50 | 210 ms |
+| Latencia p95 | 370 ms |
+| Latencia p99 | 2100 ms |
+| RPS | 1,3 |
+| Tasa de errores | 23,73 % |
+
+Las respuestas HTTP 429 corresponden a la activación del mecanismo de limitación de solicitudes.
+
+### Optimización de conversación con LLM
+
+Se ajustó el intervalo mínimo entre solicitudes al proveedor NVIDIA.
+
+| Indicador | Antes | Después |
+|---|---:|---:|
+| Latencia p50 | 1500 ms | 1500 ms |
+| Latencia p95 | 3800 ms | 2700 ms |
+| Latencia p99 | 4300 ms | 9800 ms |
+| Tasa de errores | 0 % | 0 % |
+
+La latencia p95 disminuyó aproximadamente un 28,95 %, alcanzando el objetivo inferior a tres segundos durante la prueba optimizada.
+
+La latencia p99 aumentó, por lo que se mantiene como una oportunidad de mejora.
+
+Estos resultados corresponden a las condiciones específicas de las pruebas realizadas y no constituyen una garantía de rendimiento bajo cualquier nivel de carga.
+
+## 14. Integración y despliegue continuo
+
+El pipeline de GitHub Actions se encuentra en:
+
+.github/workflows/ci.yml
+
+El flujo de trabajo incorpora tres etapas:
+
+1. Test: entrenamiento y pruebas automatizadas.
+2. Build: construcción, validación y publicación de la imagen Docker.
+3. Deploy: despliegue automático en Amazon EC2.
+
+El despliegue utiliza un runner autohospedado en EC2 y el script:
+
+scripts/deploy_ec2.sh
+
+El script verifica la disponibilidad de los servicios y contempla un mecanismo de reversión ante fallos del despliegue.
+
+El despliegue automático fue validado correctamente. El mecanismo de reversión no fue probado mediante un fallo provocado del despliegue.
+
+### Repositorio
+
+https://github.com/haloblack/chatbot-telco-eft
+
+### Registro de imágenes
+
+ghcr.io/haloblack/chatbot-telco-eft
+
+### Versionamiento
+
+- main: rama principal.
+- dev: rama de integración.
+- feat/*: ramas de desarrollo.
+- sha-COMMIT: imágenes identificadas por commit.
+- eft: etiqueta prevista para la versión final de entrega.
+
+## 15. Consideraciones de costos
+
+La infraestructura utiliza los recursos existentes de AWS Academy Learner Lab.
+
+Se prioriza:
+
+- Inferencia serverless.
+- Reutilización de infraestructura.
+- Limitación de solicitudes.
+- Control de consumo de créditos.
+- Evitar recursos adicionales innecesarios.
+
+La disponibilidad de los servicios está condicionada por la duración del laboratorio y sus políticas.
+
+## 16. Entrega EFT
+
+La entrega contempla:
+
+- Código fuente.
+- Modelo predictivo.
+- Configuración de contenedores.
+- Pipeline CI/CD.
+- Pruebas automatizadas.
+- Pruebas de rendimiento.
+- Evidencias de funcionamiento local y en AWS.
+- Informe técnico.
+- Diagramas de arquitectura y procesos.
+- Presentación final.
+
+El informe y la presentación se complementan con las evidencias reales obtenidas durante el desarrollo y despliegue del sistema.
+
+Proyecto académico - ITY1102.
+Evaluación Final Transversal - 2026.

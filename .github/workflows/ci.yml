@@ -105,3 +105,24 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+  deploy:
+    name: Deploy to EC2
+    needs: build
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/tags/eft')
+    runs-on: [self-hosted, Linux, X64, telco-eft-deploy]
+    environment: production
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+
+    concurrency:
+      group: telco-production-deploy
+      cancel-in-progress: false
+
+    steps:
+      - name: Deploy immutable image
+        shell: bash
+        run: |
+          IMAGE_TAG="sha-${GITHUB_SHA:0:7}"
+          sudo -n /usr/local/sbin/telco-deploy "$IMAGE_TAG"
